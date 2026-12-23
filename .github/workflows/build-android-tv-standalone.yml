@@ -1,0 +1,65 @@
+name: Build Vega Android TV Standalone APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Extract Vega source archive
+        shell: bash
+        run: |
+          mkdir source
+          unzip -q vega-app-5.7.0-android8-tv.zip -d source
+          APP_DIR="$(find source -maxdepth 4 -type f -name package.json -not -path '*/node_modules/*' -print -quit | xargs dirname)"
+          if [ -z "$APP_DIR" ] || [ ! -f "$APP_DIR/package.json" ]; then
+            echo "Could not locate package.json in the uploaded ZIP."
+            exit 1
+          fi
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
+          echo "Application directory: $APP_DIR"
+
+      - name: Install JavaScript dependencies
+        working-directory: ${{ env.APP_DIR }}
+        run: npm install --legacy-peer-deps
+
+      - name: Generate Android project for TV
+        working-directory: ${{ env.APP_DIR }}
+        env:
+          EXPO_TV: '1'
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build standalone release APK
+        working-directory: ${{ env.APP_DIR }}/android
+        env:
+          EXPO_TV: '1'
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Upload standalone APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: vega-android-tv-standalone-release-apk
+          path: ${{ env.APP_DIR }}/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 7
